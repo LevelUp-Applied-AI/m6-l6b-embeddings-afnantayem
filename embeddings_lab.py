@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity as sklearn_cosine
+import torch
 
 
 def build_tfidf(texts):
@@ -16,7 +17,9 @@ def build_tfidf(texts):
 
     Returns (tfidf_matrix, vectorizer).
     """
-    pass
+    vectorizer = TfidfVectorizer()
+    tfidf_matrix = vectorizer.fit_transform(texts)
+    return tfidf_matrix, vectorizer
 
 
 def compute_tfidf_similarity(tfidf_matrix):
@@ -24,7 +27,8 @@ def compute_tfidf_similarity(tfidf_matrix):
 
     Returns a numpy array of shape (n, n).
     """
-    pass
+    similarity_matrix = sklearn_cosine(tfidf_matrix)
+    return similarity_matrix
 
 
 def load_glove(filepath):
@@ -32,7 +36,17 @@ def load_glove(filepath):
 
     Returns a dict mapping each word to a numpy array.
     """
-    pass
+    embeddings = {}
+
+    with open(filepath, "r", encoding="utf-8") as f:
+        for line in f:
+            parts = line.strip().split()
+            word = parts[0]
+            vector = np.array(parts[1:], dtype=float)
+            embeddings[word] = vector
+
+    return embeddings
+
 
 
 def text_to_glove(text, embeddings):
@@ -41,7 +55,20 @@ def text_to_glove(text, embeddings):
     Skip out-of-vocabulary words. If every word is OOV, return a zero
     vector of shape (50,).
     """
-    pass
+    words = text.lower().split()
+    vectors = []
+
+    for word in words:
+        if word in embeddings:
+            vectors.append(embeddings[word])
+        
+    
+    if len(vectors) == 0:
+        return np.zeros(50)
+    
+    return np.mean(vectors, axis=0)
+
+
 
 
 def extract_bert_embedding(text, tokenizer, model):
@@ -49,7 +76,34 @@ def extract_bert_embedding(text, tokenizer, model):
 
     Returns a numpy array of shape (768,).
     """
-    pass
+    # 1. Tokenize
+    inputs = tokenizer(
+        text,
+        return_tensors = "pt",
+        truncation = True,
+        max_length = 512,
+        padding = True
+    )
+    # 2. Forward pass (no gradients)
+    with torch.no_grad():
+        outputs = model(**inputs)
+
+    # 3. Get last hidden state
+    last_hidden_state = outputs.last_hidden_state  # (1, seq_len, 768)
+
+    # 4. Mean pooling with attention mask
+    attention_mask = inputs["attention_mask"].unsqueeze(-1)  # (1, seq_len, 1)
+    masked_embeddings = last_hidden_state * attention_mask
+
+    summed = masked_embeddings.sum(dim=1)
+    counts = attention_mask.sum(dim=1)
+
+    mean_pooled = summed / counts
+
+    # 5. Convert to numpy
+    return mean_pooled.squeeze().cpu().numpy()
+
+
 
 
 def compare_similarities(texts, queries, tfidf_sim, glove_embeddings,
@@ -91,6 +145,13 @@ if __name__ == "__main__":
         sample_emb = text_to_glove(texts[0], glove)
         if sample_emb is not None:
             print(f"Sample GloVe text embedding shape: {sample_emb.shape}")
+
+        glove_vectors = np.array([text_to_glove(t, glove) for t in texts])
+        print(f"GloVe embeddings matrix shape: {glove_vectors.shape}")
+
+        glove_sim = sklearn_cosine(glove_vectors)
+        print(f"GloVe similarity matrix shape: {glove_sim.shape}")
+
 
     # Task 3: DistilBERT
     tokenizer = AutoTokenizer.from_pretrained("distilbert-base-uncased")
