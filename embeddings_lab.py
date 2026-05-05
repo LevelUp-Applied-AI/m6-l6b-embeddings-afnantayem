@@ -117,7 +117,60 @@ def compare_similarities(texts, queries, tfidf_sim, glove_embeddings,
                       "glove": [(text, score), ...],
                       "bert":  [(text, score), ...]}}
     """
-    pass
+    results = {}
+
+    # Precompute GloVe vectors for all texts
+    glove_vectors = np.array([
+        text_to_glove(t, glove_embeddings) for t in texts
+    ])
+
+    # Precompute BERT embeddings for all texts (can be slow)
+    bert_vectors = np.array([
+        extract_bert_embedding(t, bert_tokenizer, bert_model)
+        for t in texts
+    ])
+
+    for query in queries:
+        query_idx = texts.index(query)
+
+        # ---------------- TF-IDF ----------------
+        tfidf_scores = tfidf_sim[query_idx]
+
+        tfidf_top_idx = np.argsort(tfidf_scores)[::-1]
+        tfidf_top = [
+            (texts[i], tfidf_scores[i])
+            for i in tfidf_top_idx if i != query_idx
+        ][:3]
+
+        # ---------------- GloVe ----------------
+        query_glove = text_to_glove(query, glove_embeddings).reshape(1, -1)
+        glove_scores = sklearn_cosine(query_glove, glove_vectors)[0]
+
+        glove_top_idx = np.argsort(glove_scores)[::-1]
+        glove_top = [
+            (texts[i], glove_scores[i])
+            for i in glove_top_idx if i != query_idx
+        ][:3]
+
+        # ---------------- BERT ----------------
+        query_bert = extract_bert_embedding(query, bert_tokenizer, bert_model).reshape(1, -1)
+        bert_scores = sklearn_cosine(query_bert, bert_vectors)[0]
+
+        bert_top_idx = np.argsort(bert_scores)[::-1]
+        bert_top = [
+            (texts[i], bert_scores[i])
+            for i in bert_top_idx if i != query_idx
+        ][:3]
+
+        # Store results
+        results[query] = {
+            "tfidf": tfidf_top,
+            "glove": glove_top,
+            "bert": bert_top
+        }
+
+    return results
+
 
 
 if __name__ == "__main__":
